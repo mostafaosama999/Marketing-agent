@@ -1,5 +1,5 @@
 // src/components/features/analytics/CompanyWebsiteAnalytics.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -13,7 +13,8 @@ import {
   ToggleButton,
   Tooltip,
 } from '@mui/material';
-import { LineChart } from '@mui/x-charts/LineChart';
+import { PeriodBars, GrainToggle } from '../../charts/PeriodBars';
+import { Grain, buildPeriods, sumInto, toDate } from '../../../utils/periodBuckets';
 import { BarChart } from '@mui/x-charts/BarChart';
 import {
   Language as WebsiteIcon,
@@ -57,6 +58,14 @@ const CompanyWebsiteAnalytics: React.FC = () => {
   const [config, setConfig] = useState<GAConfig | null>(null);
   const [metrics, setMetrics] = useState<GAMetrics[]>([]);
   const [chartData, setChartData] = useState<GAChartDataPoint[]>([]);
+  const [grain, setGrain] = useState<Grain>('week');
+  const trafficBars = useMemo(() => {
+    const days = chartData.map(d => ({ date: toDate(d.date), d }));
+    const periods = buildPeriods(grain, { dates: days.map(x => x.date) });
+    if (!periods) return null;
+    const sum = (k: 'sessions' | 'users' | 'pageviews') => sumInto(periods, grain, days.map(x => ({ date: x.date, value: Number(x.d[k]) || 0 })));
+    return { periods, sessions: sum('sessions'), users: sum('users'), pageviews: sum('pageviews') };
+  }, [chartData, grain]);
   const [summary, setSummary] = useState<GAMetricsSummary | null>(null);
   const [trafficSources, setTrafficSources] = useState<GATrafficSourceSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -498,6 +507,8 @@ const CompanyWebsiteAnalytics: React.FC = () => {
           mb: 4,
         }}>
           <CardContent sx={{ p: 4 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+            <Box>
             <Typography variant="h5" sx={{
               fontWeight: 700,
               mb: 1,
@@ -508,39 +519,22 @@ const CompanyWebsiteAnalytics: React.FC = () => {
             }}>
               Traffic Over Time
             </Typography>
-            <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
-              Daily website traffic trends for the last {dayRange} days
+            <Typography variant="body2" sx={{ color: '#64748b', mb: 2 }}>
+              Website traffic {grain === 'week' ? 'per week' : 'per month'} over the last {dayRange} days (users are summed daily users)
             </Typography>
-
-            <Box sx={{ height: 400 }}>
-              <LineChart
-                dataset={chartData}
-                xAxis={[{ dataKey: 'date', scaleType: 'point' }]}
-                yAxis={[{ label: 'Count' }]}
-                series={[
-                  {
-                    dataKey: 'sessions',
-                    label: 'Sessions',
-                    color: '#2196f3',
-                    curve: 'monotoneX',
-                  },
-                  {
-                    dataKey: 'users',
-                    label: 'Users',
-                    color: '#667eea',
-                    curve: 'monotoneX',
-                  },
-                  {
-                    dataKey: 'pageviews',
-                    label: 'Pageviews',
-                    color: '#ff9800',
-                    curve: 'monotoneX',
-                  },
-                ]}
-                margin={{ left: 70, right: 20, top: 20, bottom: 60 }}
-                grid={{ vertical: true, horizontal: true }}
-              />
             </Box>
+            <GrainToggle value={grain} onChange={setGrain} />
+            </Box>
+
+            <PeriodBars
+              periods={trafficBars?.periods ?? null}
+              grain={grain}
+              series={trafficBars ? [
+                { label: 'Sessions', data: trafficBars.sessions, color: '#2196f3' },
+                { label: 'Users', data: trafficBars.users, color: '#667eea' },
+                { label: 'Pageviews', data: trafficBars.pageviews, color: '#ff9800' },
+              ] : []}
+            />
           </CardContent>
         </Card>
       )}
@@ -587,7 +581,6 @@ const CompanyWebsiteAnalytics: React.FC = () => {
                   },
                 ]}
                 margin={{ left: 70, right: 20, top: 20, bottom: 100 }}
-                grid={{ vertical: true, horizontal: true }}
               />
             </Box>
           </CardContent>

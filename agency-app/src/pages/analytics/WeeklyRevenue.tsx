@@ -8,11 +8,10 @@ import {
   CircularProgress,
   ThemeProvider,
   createTheme,
-  ToggleButtonGroup,
-  ToggleButton,
 } from '@mui/material';
-import { LineChart } from '@mui/x-charts/LineChart';
-import { TrendingUp as TrendingUpIcon, CalendarToday, DateRange } from '@mui/icons-material';
+import { PeriodBars, GrainToggle } from '../../components/charts/PeriodBars';
+import { Grain, buildPeriods, sumInto, toDate } from '../../utils/periodBuckets';
+import { TrendingUp as TrendingUpIcon } from '@mui/icons-material';
 
 import { useAuth } from '../../contexts/AuthContext';
 import { useClient } from '../../hooks/useClients';
@@ -52,7 +51,7 @@ const WeeklyRevenue: React.FC = () => {
   const { clients } = useClient();
   const [allTickets, setAllTickets] = React.useState<TicketWithFinancials[]>([]);
   const [allTicketsLoading, setAllTicketsLoading] = React.useState(true);
-  const [viewMode, setViewMode] = React.useState<'daily' | 'weekly'>('weekly');
+  const [grain, setGrain] = React.useState<Grain>('week');
   const [selectedMonth, setSelectedMonth] = React.useState<string>('');
   const [focusedSeries, setFocusedSeries] = React.useState<string | null>(null);
 
@@ -157,39 +156,7 @@ const WeeklyRevenue: React.FC = () => {
     return revenue;
   };
 
-  // Helper function to get ISO week string (for grouping)
-  const getISOWeek = (date: Date): string => {
-    const target = new Date(date.valueOf());
-    const dayNumber = (date.getDay() + 6) % 7;
-    target.setDate(target.getDate() - dayNumber + 3);
-    const firstThursdayOfYear = target.valueOf();
-    target.setMonth(0, 1);
-    if (target.getDay() !== 4) {
-      target.setMonth(0, 1 + ((4 - target.getDay()) + 7) % 7);
-    }
-    const week = 1 + Math.ceil((firstThursdayOfYear - target.valueOf()) / 604800000);
-    return `${target.getFullYear()}-W${week.toString().padStart(2, '0')}`;
-  };
 
-  // Helper function to get readable week label from ISO week
-  const getReadableWeekLabel = (isoWeek: string): string => {
-    // Parse ISO week format: "2025-W36"
-    const [year, weekNum] = isoWeek.split('-W');
-
-    // Get the date of the Monday of that week
-    const jan4 = new Date(parseInt(year), 0, 4);
-    const monday = new Date(jan4);
-    const dayOffset = (parseInt(weekNum) - 1) * 7;
-    const weekDay = (jan4.getDay() + 6) % 7;
-    monday.setDate(jan4.getDate() - weekDay + dayOffset);
-
-    // Format as "Week of Sep 2"
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const month = monthNames[monday.getMonth()];
-    const day = monday.getDate();
-
-    return `${month} ${day}`;
-  };
 
   // Helper function to get date string for daily grouping
   const getDateString = (date: Date): string => {
@@ -321,229 +288,9 @@ const WeeklyRevenue: React.FC = () => {
     return filteredTickets;
   };
 
-  // Get Weekly Revenue Data by Client
-  const getWeeklyRevenueByClient = () => {
-    const completedTicketsWithRevenue = getCompletedTickets();
 
-    // Aggregate revenue by week and client
-    const weeklyData: { [week: string]: { [client: string]: number } } = {};
-    const clientSet = new Set<string>();
 
-    completedTicketsWithRevenue.forEach(ticket => {
-      const completedAt = safeToDate(ticket.updatedAt);
-      if (!completedAt || !ticket.clientName) return;
 
-      const week = getISOWeek(completedAt);
-      const client = ticket.clientName;
-      const revenue = getTicketRevenue(ticket, client);
-
-      if (revenue > 0) {
-        if (!weeklyData[week]) {
-          weeklyData[week] = {};
-        }
-        if (!weeklyData[week][client]) {
-          weeklyData[week][client] = 0;
-        }
-        weeklyData[week][client] += revenue;
-        clientSet.add(client);
-      }
-    });
-
-    // Convert to array format for chart
-    const weeks = Object.keys(weeklyData).sort();
-    const clientsArray = Array.from(clientSet).sort((a, b) => {
-      // Sort clients by total revenue (highest first)
-      const totalA = completedTicketsWithRevenue
-        .filter(t => t.clientName === a)
-        .reduce((sum, t) => sum + getTicketRevenue(t, a), 0);
-      const totalB = completedTicketsWithRevenue
-        .filter(t => t.clientName === b)
-        .reduce((sum, t) => sum + getTicketRevenue(t, b), 0);
-      return totalB - totalA;
-    });
-
-    // Get last 12 weeks for better readability
-    const recentWeeks = weeks.slice(-12);
-
-    return {
-      weeks: recentWeeks,
-      clients: clientsArray,
-      data: recentWeeks.map(week => {
-        const weekData: { [key: string]: any } = { week: getReadableWeekLabel(week) };
-        clientsArray.forEach(client => {
-          weekData[client] = weeklyData[week]?.[client] || 0;
-        });
-        return weekData;
-      })
-    };
-  };
-
-  // Get Weekly Profit Data by Client (Revenue - Cost)
-  const getWeeklyProfitByClient = () => {
-    const completedTicketsWithRevenue = getCompletedTickets();
-
-    // Aggregate profit by week and client
-    const weeklyData: { [week: string]: { [client: string]: number } } = {};
-    const clientSet = new Set<string>();
-
-    completedTicketsWithRevenue.forEach(ticket => {
-      const completedAt = safeToDate(ticket.updatedAt);
-      if (!completedAt || !ticket.clientName) return;
-
-      const week = getISOWeek(completedAt);
-      const client = ticket.clientName;
-      const revenue = getTicketRevenue(ticket, client);
-      const cost = ticket.financials?.totalCost || 0;
-      const profit = revenue - cost;
-
-      if (revenue > 0) { // Only include tickets with revenue
-        if (!weeklyData[week]) {
-          weeklyData[week] = {};
-        }
-        if (!weeklyData[week][client]) {
-          weeklyData[week][client] = 0;
-        }
-        weeklyData[week][client] += profit;
-        clientSet.add(client);
-      }
-    });
-
-    // Convert to array format for chart
-    const weeks = Object.keys(weeklyData).sort();
-    const clientsArray = Array.from(clientSet).sort((a, b) => {
-      // Sort clients by total profit (highest first)
-      const totalA = completedTicketsWithRevenue
-        .filter(t => t.clientName === a)
-        .reduce((sum, t) => {
-          const revenue = getTicketRevenue(t, a);
-          const cost = t.financials?.totalCost || 0;
-          return sum + (revenue - cost);
-        }, 0);
-      const totalB = completedTicketsWithRevenue
-        .filter(t => t.clientName === b)
-        .reduce((sum, t) => {
-          const revenue = getTicketRevenue(t, b);
-          const cost = t.financials?.totalCost || 0;
-          return sum + (revenue - cost);
-        }, 0);
-      return totalB - totalA;
-    });
-
-    // Get last 12 weeks for better readability
-    const recentWeeks = weeks.slice(-12);
-
-    return {
-      weeks: recentWeeks,
-      clients: clientsArray,
-      data: recentWeeks.map(week => {
-        const weekData: { [key: string]: any } = { week: getReadableWeekLabel(week) };
-        clientsArray.forEach(client => {
-          weekData[client] = weeklyData[week]?.[client] || 0;
-        });
-        return weekData;
-      })
-    };
-  };
-
-  // Get Weekly Completed Tickets Count by Client
-  const getWeeklyCompletedTicketsByClient = () => {
-    const completedTickets = getCompletedTickets();
-
-    // Aggregate ticket count by week and client
-    const weeklyData: { [week: string]: { [client: string]: number } } = {};
-    const clientSet = new Set<string>();
-
-    completedTickets.forEach(ticket => {
-      const completedAt = safeToDate(ticket.updatedAt);
-      if (!completedAt || !ticket.clientName) return;
-
-      const week = getISOWeek(completedAt);
-      const client = ticket.clientName;
-
-      if (!weeklyData[week]) {
-        weeklyData[week] = {};
-      }
-      if (!weeklyData[week][client]) {
-        weeklyData[week][client] = 0;
-      }
-      weeklyData[week][client] += 1;
-      clientSet.add(client);
-    });
-
-    // Convert to array format for chart
-    const weeks = Object.keys(weeklyData).sort();
-    const clientsArray = Array.from(clientSet).sort((a, b) => {
-      // Sort clients by total tickets completed (highest first)
-      const totalA = completedTickets.filter(t => t.clientName === a).length;
-      const totalB = completedTickets.filter(t => t.clientName === b).length;
-      return totalB - totalA;
-    });
-
-    // Get last 12 weeks for better readability
-    const recentWeeks = weeks.slice(-12);
-
-    return {
-      weeks: recentWeeks,
-      clients: clientsArray,
-      data: recentWeeks.map(week => {
-        const weekData: { [key: string]: any } = { week: getReadableWeekLabel(week) };
-        clientsArray.forEach(client => {
-          weekData[client] = weeklyData[week]?.[client] || 0;
-        });
-        return weekData;
-      })
-    };
-  };
-
-  // Get Weekly Completed Tickets Count by Writer/Manager
-  const getWeeklyCompletedTicketsByPerson = () => {
-    const completedTickets = getCompletedTickets();
-
-    // Aggregate ticket count by week and person (assignedTo)
-    const weeklyData: { [week: string]: { [person: string]: number } } = {};
-    const personSet = new Set<string>();
-
-    completedTickets.forEach(ticket => {
-      const completedAt = safeToDate(ticket.updatedAt);
-      if (!completedAt || !ticket.assignedTo) return;
-
-      const week = getISOWeek(completedAt);
-      const person = ticket.assignedTo;
-
-      if (!weeklyData[week]) {
-        weeklyData[week] = {};
-      }
-      if (!weeklyData[week][person]) {
-        weeklyData[week][person] = 0;
-      }
-      weeklyData[week][person] += 1;
-      personSet.add(person);
-    });
-
-    // Convert to array format for chart
-    const weeks = Object.keys(weeklyData).sort();
-    const personsArray = Array.from(personSet).sort((a, b) => {
-      // Sort by total tickets completed (highest first)
-      const totalA = completedTickets.filter(t => t.assignedTo === a).length;
-      const totalB = completedTickets.filter(t => t.assignedTo === b).length;
-      return totalB - totalA;
-    });
-
-    // Get last 12 weeks for better readability
-    const recentWeeks = weeks.slice(-12);
-
-    return {
-      weeks: recentWeeks,
-      persons: personsArray,
-      data: recentWeeks.map(week => {
-        const weekData: { [key: string]: any } = { week: getReadableWeekLabel(week) };
-        personsArray.forEach(person => {
-          weekData[person] = weeklyData[week]?.[person] || 0;
-        });
-        return weekData;
-      })
-    };
-  };
 
   // Get Daily Revenue Data by Client
   const getDailyRevenueByClient = () => {
@@ -779,22 +526,29 @@ const WeeklyRevenue: React.FC = () => {
     return clients.map((_, index) => colors[index % colors.length]);
   };
 
-  // Get chart data based on view mode
-  const revenueData = viewMode === 'daily' ? getDailyRevenueByClient() : getWeeklyRevenueByClient();
-  const profitData = viewMode === 'daily' ? getDailyProfitByClient() : getWeeklyProfitByClient();
-  const ticketCountData = viewMode === 'daily' ? getDailyCompletedTicketsByClient() : getWeeklyCompletedTicketsByClient();
-  const ticketsByPersonData = viewMode === 'daily' ? getDailyCompletedTicketsByPerson() : getWeeklyCompletedTicketsByPerson();
-
-  // Get the label key based on view mode
-  const labelKey = viewMode === 'daily' ? 'date' : 'week';
-  const timeLabel = viewMode === 'daily' ? 'Date' : 'Week';
+  // Chart data: per-day helpers regrouped into the selected Week/Month grain
+  const regroup = <T extends { dates: string[]; data: { [key: string]: any }[] }>(daily: T, names: string[]) => {
+    const dates = daily.dates.map(d => toDate(d));
+    const periods = buildPeriods(grain, { dates });
+    const byName: { [name: string]: number[] } = {};
+    names.forEach(name => {
+      byName[name] = periods
+        ? sumInto(periods, grain, dates.map((date, i) => ({ date, value: Number(daily.data[i]?.[name]) || 0 })))
+        : [];
+    });
+    return { ...daily, periods, byName };
+  };
+  const dailyRevenue = getDailyRevenueByClient();
+  const revenueData = regroup(dailyRevenue, dailyRevenue.clients);
+  const dailyProfit = getDailyProfitByClient();
+  const profitData = regroup(dailyProfit, dailyProfit.clients);
+  const dailyTickets = getDailyCompletedTicketsByClient();
+  const ticketCountData = regroup(dailyTickets, dailyTickets.clients);
+  const dailyByPerson = getDailyCompletedTicketsByPerson();
+  const ticketsByPersonData = regroup(dailyByPerson, dailyByPerson.persons);
 
   // Dynamic period label based on month filter
   const getPeriodLabel = () => {
-    if (viewMode === 'weekly') {
-      return 'Last 12 weeks';
-    }
-
     if (selectedMonth) {
       // Parse selected month and format it nicely
       const [year, month] = selectedMonth.split('-');
@@ -852,47 +606,8 @@ const WeeklyRevenue: React.FC = () => {
                 tickets={allTickets}
               />
 
-              {/* View Mode Toggle */}
-              <ToggleButtonGroup
-                value={viewMode}
-                exclusive
-                onChange={(e, newMode) => newMode && setViewMode(newMode)}
-                aria-label="view mode"
-                sx={{
-                  backgroundColor: 'white',
-                  borderRadius: 2,
-                  boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-                  '& .MuiToggleButton-root': {
-                    border: 'none',
-                    borderRadius: 2,
-                    px: 3,
-                    py: 1,
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    textTransform: 'none',
-                    color: '#64748b',
-                    '&.Mui-selected': {
-                      backgroundColor: '#3b82f6',
-                      color: 'white',
-                      '&:hover': {
-                        backgroundColor: '#2563eb',
-                      }
-                    },
-                    '&:hover': {
-                      backgroundColor: '#f1f5f9',
-                    }
-                  }
-                }}
-              >
-                <ToggleButton value="weekly">
-                  <DateRange sx={{ mr: 1, fontSize: 20 }} />
-                  Weekly
-                </ToggleButton>
-                <ToggleButton value="daily">
-                  <CalendarToday sx={{ mr: 1, fontSize: 20 }} />
-                  Daily
-                </ToggleButton>
-              </ToggleButtonGroup>
+              {/* Week / Month grain */}
+              <GrainToggle value={grain} onChange={setGrain} />
             </Box>
           </Box>
         </Box>
@@ -915,7 +630,7 @@ const WeeklyRevenue: React.FC = () => {
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
               }}>
-                {viewMode === 'daily' ? 'Daily' : 'Weekly'} Revenue Trend by Client
+                {grain === 'week' ? 'Weekly' : 'Monthly'} Revenue Trend by Client
               </Typography>
               <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
                 {periodLabel} of completed task revenue ({revenueData.clients.join(', ')})
@@ -941,47 +656,20 @@ const WeeklyRevenue: React.FC = () => {
                     </Typography>
                   </Box>
                 ) : (
-                  <LineChart
-                    dataset={revenueData.data}
-                    xAxis={[{
-                      dataKey: labelKey,
-                      scaleType: 'point',
-                      label: timeLabel,
-                    }]}
-                    yAxis={[{
-                      label: 'Revenue ($)',
-                      valueFormatter: (value: number) => `$${value.toLocaleString()}`,
-                    }]}
+                  <PeriodBars
+                    periods={revenueData.periods}
+                    grain={grain}
+                    stacked
+                    height={420}
+                    format={v => `$${Math.round(v).toLocaleString()}`}
+                    onLegendItemClick={handleLegendClick}
                     series={revenueData.clients
-                      .filter(client => focusedSeries === null || client === focusedSeries)
-                      .map((client) => {
-                        const originalIndex = revenueData.clients.indexOf(client);
-                        return {
-                          id: client,
-                          dataKey: client,
-                          label: client,
-                          color: getClientColors(revenueData.clients)[originalIndex],
-                          curve: 'linear',
-                          connectNulls: false,
-                        };
-                      })}
-                    slotProps={{
-                      legend: {
-                        position: { vertical: 'top', horizontal: 'center' },
-                        onItemClick: handleLegendClick,
-                      },
-                    }}
-                    sx={{
-                      '& .MuiChartsLegend-series': {
-                        cursor: 'pointer !important',
-                        userSelect: 'none',
-                        '&:hover': {
-                          opacity: 0.7,
-                        },
-                      },
-                    }}
-                    margin={{ left: 80, right: 20, top: 80, bottom: 50 }}
-                    grid={{ vertical: true, horizontal: true }}
+                      .filter(name => focusedSeries === null || name === focusedSeries)
+                      .map(name => ({
+                        label: name,
+                        data: revenueData.byName[name],
+                        color: getClientColors(revenueData.clients)[revenueData.clients.indexOf(name)],
+                      }))}
                   />
                 )}
               </Box>
@@ -1053,7 +741,7 @@ const WeeklyRevenue: React.FC = () => {
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
               }}>
-                {viewMode === 'daily' ? 'Daily' : 'Weekly'} Profit Trend by Client
+                {grain === 'week' ? 'Weekly' : 'Monthly'} Profit Trend by Client
               </Typography>
               <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
                 {periodLabel} of profit (Revenue - Cost) ({profitData.clients.join(', ')})
@@ -1079,47 +767,20 @@ const WeeklyRevenue: React.FC = () => {
                     </Typography>
                   </Box>
                 ) : (
-                  <LineChart
-                    dataset={profitData.data}
-                    xAxis={[{
-                      dataKey: labelKey,
-                      scaleType: 'point',
-                      label: timeLabel,
-                    }]}
-                    yAxis={[{
-                      label: 'Profit ($)',
-                      valueFormatter: (value: number) => `$${value.toLocaleString()}`,
-                    }]}
+                  <PeriodBars
+                    periods={profitData.periods}
+                    grain={grain}
+                    stacked
+                    height={420}
+                    format={v => `$${Math.round(v).toLocaleString()}`}
+                    onLegendItemClick={handleLegendClick}
                     series={profitData.clients
-                      .filter(client => focusedSeries === null || client === focusedSeries)
-                      .map((client) => {
-                        const originalIndex = profitData.clients.indexOf(client);
-                        return {
-                          id: client,
-                          dataKey: client,
-                          label: client,
-                          color: getClientColors(profitData.clients)[originalIndex],
-                          curve: 'linear',
-                          connectNulls: false,
-                        };
-                      })}
-                    slotProps={{
-                      legend: {
-                        position: { vertical: 'top', horizontal: 'center' },
-                        onItemClick: handleLegendClick,
-                      },
-                    }}
-                    sx={{
-                      '& .MuiChartsLegend-series': {
-                        cursor: 'pointer !important',
-                        userSelect: 'none',
-                        '&:hover': {
-                          opacity: 0.7,
-                        },
-                      },
-                    }}
-                    margin={{ left: 80, right: 20, top: 80, bottom: 50 }}
-                    grid={{ vertical: true, horizontal: true }}
+                      .filter(name => focusedSeries === null || name === focusedSeries)
+                      .map(name => ({
+                        label: name,
+                        data: profitData.byName[name],
+                        color: getClientColors(profitData.clients)[profitData.clients.indexOf(name)],
+                      }))}
                   />
                 )}
               </Box>
@@ -1195,7 +856,7 @@ const WeeklyRevenue: React.FC = () => {
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
               }}>
-                {viewMode === 'daily' ? 'Daily' : 'Weekly'} Completed Tasks by Client
+                {grain === 'week' ? 'Weekly' : 'Monthly'} Completed Tasks by Client
               </Typography>
               <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
                 {periodLabel} of completed task volume ({ticketCountData.clients.join(', ')})
@@ -1221,47 +882,20 @@ const WeeklyRevenue: React.FC = () => {
                     </Typography>
                   </Box>
                 ) : (
-                  <LineChart
-                    dataset={ticketCountData.data}
-                    xAxis={[{
-                      dataKey: labelKey,
-                      scaleType: 'point',
-                      label: timeLabel,
-                    }]}
-                    yAxis={[{
-                      label: 'Tasks Completed',
-                      valueFormatter: (value: number) => value.toString(),
-                    }]}
+                  <PeriodBars
+                    periods={ticketCountData.periods}
+                    grain={grain}
+                    stacked
+                    height={420}
+                    format={v => Math.round(v).toLocaleString()}
+                    onLegendItemClick={handleLegendClick}
                     series={ticketCountData.clients
-                      .filter(client => focusedSeries === null || client === focusedSeries)
-                      .map((client) => {
-                        const originalIndex = ticketCountData.clients.indexOf(client);
-                        return {
-                          id: client,
-                          dataKey: client,
-                          label: client,
-                          color: getClientColors(ticketCountData.clients)[originalIndex],
-                          curve: 'linear',
-                          connectNulls: false,
-                        };
-                      })}
-                    slotProps={{
-                      legend: {
-                        position: { vertical: 'top', horizontal: 'center' },
-                        onItemClick: handleLegendClick,
-                      },
-                    }}
-                    sx={{
-                      '& .MuiChartsLegend-series': {
-                        cursor: 'pointer !important',
-                        userSelect: 'none',
-                        '&:hover': {
-                          opacity: 0.7,
-                        },
-                      },
-                    }}
-                    margin={{ left: 80, right: 20, top: 80, bottom: 50 }}
-                    grid={{ vertical: true, horizontal: true }}
+                      .filter(name => focusedSeries === null || name === focusedSeries)
+                      .map(name => ({
+                        label: name,
+                        data: ticketCountData.byName[name],
+                        color: getClientColors(ticketCountData.clients)[ticketCountData.clients.indexOf(name)],
+                      }))}
                   />
                 )}
               </Box>
@@ -1299,7 +933,7 @@ const WeeklyRevenue: React.FC = () => {
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
               }}>
-                {viewMode === 'daily' ? 'Daily' : 'Weekly'} Completed Tasks by Team Member
+                {grain === 'week' ? 'Weekly' : 'Monthly'} Completed Tasks by Team Member
               </Typography>
               <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
                 {periodLabel} of individual performance ({ticketsByPersonData.persons.join(', ')})
@@ -1325,47 +959,20 @@ const WeeklyRevenue: React.FC = () => {
                     </Typography>
                   </Box>
                 ) : (
-                  <LineChart
-                    dataset={ticketsByPersonData.data}
-                    xAxis={[{
-                      dataKey: labelKey,
-                      scaleType: 'point',
-                      label: timeLabel,
-                    }]}
-                    yAxis={[{
-                      label: 'Tasks Completed',
-                      valueFormatter: (value: number) => value.toString(),
-                    }]}
+                  <PeriodBars
+                    periods={ticketsByPersonData.periods}
+                    grain={grain}
+                    stacked
+                    height={420}
+                    format={v => Math.round(v).toLocaleString()}
+                    onLegendItemClick={handleLegendClick}
                     series={ticketsByPersonData.persons
-                      .filter(person => focusedSeries === null || person === focusedSeries)
-                      .map((person) => {
-                        const originalIndex = ticketsByPersonData.persons.indexOf(person);
-                        return {
-                          id: person,
-                          dataKey: person,
-                          label: person,
-                          color: getClientColors(ticketsByPersonData.persons)[originalIndex],
-                          curve: 'linear',
-                          connectNulls: false,
-                        };
-                      })}
-                    slotProps={{
-                      legend: {
-                        position: { vertical: 'top', horizontal: 'center' },
-                        onItemClick: handleLegendClick,
-                      },
-                    }}
-                    sx={{
-                      '& .MuiChartsLegend-series': {
-                        cursor: 'pointer !important',
-                        userSelect: 'none',
-                        '&:hover': {
-                          opacity: 0.7,
-                        },
-                      },
-                    }}
-                    margin={{ left: 80, right: 20, top: 80, bottom: 50 }}
-                    grid={{ vertical: true, horizontal: true }}
+                      .filter(name => focusedSeries === null || name === focusedSeries)
+                      .map(name => ({
+                        label: name,
+                        data: ticketsByPersonData.byName[name],
+                        color: getClientColors(ticketsByPersonData.persons)[ticketsByPersonData.persons.indexOf(name)],
+                      }))}
                   />
                 )}
               </Box>

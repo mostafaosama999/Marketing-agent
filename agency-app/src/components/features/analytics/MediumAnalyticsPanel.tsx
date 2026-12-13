@@ -372,7 +372,6 @@ const MediumAnalyticsPanel: React.FC<MediumAnalyticsPanelProps> = ({ summary, st
                 { dataKey: 'reads', label: 'Reads', color: '#667eea' },
               ]}
               margin={{ left: 70, right: 20, top: 20, bottom: 80 }}
-              grid={{ vertical: true, horizontal: true }}
             />
           </CardContent>
         </Card>

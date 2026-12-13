@@ -91,6 +91,7 @@ Check `docs/` before working on a feature; several have non-obvious constraints 
 | `docs/DATA_MODELS.md` | Firestore collections and types |
 | `docs/OFFER_IDEA_GENERATION.md` | V1/V2/V3 blog idea generation, AI concepts, costs |
 | `docs/CONTENT_ANALYTICS.md` | LinkedIn/TDS/Medium analytics, schema, sync skill |
+| `docs/features/period-charts.md` | Week/month bar charts (`PeriodBars`, `periodBuckets`) used by every time-series chart |
 | `docs/HIRING_AUTOSCORING.md` | Applicant autoscoring (Apify LinkedIn enrichment + GPT-4o-mini) |
 | `docs/HIRING_BATCH_NOTIFICATIONS.md` | #hiring Slack ping every 5 new `applied` applicants |
 | `docs/NIKOLA.md`, `docs/NIKOLA_V2.md`, `docs/NIKOLA_MISROUTE_POSTMORTEM.md` | Nikola bot, architecture, misroute template |

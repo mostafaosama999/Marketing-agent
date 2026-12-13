@@ -141,7 +141,6 @@ const HiringAnalytics: React.FC<HiringAnalyticsProps> = ({ applicants }) => {
                 },
               ]}
               margin={{ left: 70, right: 20, top: 20, bottom: 60 }}
-              grid={{ vertical: true, horizontal: true }}
             />
           </Box>
         </CardContent>
@@ -229,7 +228,6 @@ const HiringAnalytics: React.FC<HiringAnalyticsProps> = ({ applicants }) => {
                   },
                 ]}
                 margin={{ left: 70, right: 20, top: 20, bottom: 60 }}
-                grid={{ vertical: true, horizontal: true }}
               />
             )}
           </Box>

@@ -13,7 +13,6 @@ import {
   ToggleButtonGroup,
 } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
-import { LineChart } from '@mui/x-charts/LineChart';
 import {
   TrendingUp as TrendingUpIcon,
   People as PeopleIcon,
@@ -29,6 +28,8 @@ import { OutreachResponseModal } from '../../components/features/analytics/Outre
 import { WonLeadsModal } from '../../components/features/analytics/WonLeadsModal';
 import { OutreachActivityTable } from '../../components/features/analytics/OutreachActivityTable';
 import { ResponseTrendsSection } from '../../components/features/analytics/ResponseTrendsSection';
+import { PeriodBars, GrainToggle } from '../../components/charts/PeriodBars';
+import { Grain, buildPeriods, sumInto } from '../../utils/periodBuckets';
 
 // Modern theme
 const modernTheme = createTheme({
@@ -83,6 +84,7 @@ const LeadAnalytics: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [viewMode] = useState<'daily' | 'weekly'>('weekly'); // Fixed to weekly view
   const [outreachDayRange, setOutreachDayRange] = useState<number | 'all'>('all');
+  const [chartGrain, setChartGrain] = useState<Grain>('week');
   const [linkedInModalOpen, setLinkedInModalOpen] = useState(false);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [wonModalOpen, setWonModalOpen] = useState(false);
@@ -126,19 +128,7 @@ const LeadAnalytics: React.FC = () => {
     return `${month} ${day}`;
   };
 
-  // Helper: Get date string for daily grouping
-  const getDateString = (date: Date): string => {
-    return date.toISOString().split('T')[0];
-  };
 
-  // Helper: Format date for display
-  const formatDateLabel = (dateStr: string): string => {
-    const date = new Date(dateStr);
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const month = monthNames[date.getMonth()];
-    const day = date.getDate();
-    return `${month} ${day}`;
-  };
 
   // Helper: Get LinkedIn date from custom fields or outreach object
   const getLinkedInDate = (lead: Lead): Date | null => {
@@ -437,100 +427,33 @@ const LeadAnalytics: React.FC = () => {
     };
   }, [leads, outreachDayRange]);
 
-  // Outreach activity over time (daily)
+  // Outreach activity over time, bucketed by the selected Week/Month grain
   const outreachActivityData = useMemo(() => {
-    const dailyLinkedIn: { [date: string]: number } = {};
-    const dailyEmail: { [date: string]: number } = {};
-    const dailyConnection: { [date: string]: number } = {};
-
-    // For 'all time', use a date far in the past
-    const cutoffDate = outreachDayRange === 'all'
-      ? new Date('2000-01-01')
+    const cutoff = outreachDayRange === 'all'
+      ? null
       : (() => {
-          const date = new Date();
-          date.setDate(date.getDate() - outreachDayRange);
-          date.setHours(0, 0, 0, 0);
-          return date;
+          const d = new Date();
+          d.setDate(d.getDate() - outreachDayRange);
+          d.setHours(0, 0, 0, 0);
+          return d;
         })();
+    const inRange = (d: Date | null): Date | null =>
+      d && !isNaN(d.getTime()) && (!cutoff || d >= cutoff) ? d : null;
 
-    // Track earliest date for 'all time' mode
-    let earliestDate: Date | null = null;
+    const li = leads.map(lead => ({ date: inRange(getLinkedInDate(lead)) }));
+    const em = leads.map(lead => ({ date: inRange(getEmailDate(lead)) }));
+    const cr = leads.map(lead => ({ date: inRange(getConnectionRequestDate(lead)) }));
 
-    // Aggregate LinkedIn outreach by day
-    leads.forEach(lead => {
-      const linkedInDate = getLinkedInDate(lead);
-      if (linkedInDate && linkedInDate >= cutoffDate) {
-        const dateStr = getDateString(linkedInDate);
-        dailyLinkedIn[dateStr] = (dailyLinkedIn[dateStr] || 0) + 1;
-
-        // Track earliest date
-        if (!earliestDate || linkedInDate < earliestDate) {
-          earliestDate = linkedInDate;
-        }
-      }
-    });
-
-    // Aggregate email outreach by day
-    leads.forEach(lead => {
-      const emailDate = getEmailDate(lead);
-      if (emailDate && emailDate >= cutoffDate) {
-        const dateStr = getDateString(emailDate);
-        dailyEmail[dateStr] = (dailyEmail[dateStr] || 0) + 1;
-
-        // Track earliest date
-        if (!earliestDate || emailDate < earliestDate) {
-          earliestDate = emailDate;
-        }
-      }
-    });
-
-    // Aggregate LinkedIn connection requests by day
-    let connectionCount = 0;
-    leads.forEach(lead => {
-      const connectionDate = getConnectionRequestDate(lead);
-      if (connectionDate && connectionDate >= cutoffDate) {
-        connectionCount++;
-        const dateStr = getDateString(connectionDate);
-        dailyConnection[dateStr] = (dailyConnection[dateStr] || 0) + 1;
-
-        // Track earliest date
-        if (!earliestDate || connectionDate < earliestDate) {
-          earliestDate = connectionDate;
-        }
-      }
-    });
-
-    // Generate array of dates for the selected range
-    const dates: string[] = [];
-    const today = new Date();
-
-    if (outreachDayRange === 'all' && earliestDate) {
-      // For 'all time', generate dates from earliest to today
-      const currentDate = new Date(earliestDate);
-      currentDate.setHours(0, 0, 0, 0);
-
-      while (currentDate <= today) {
-        dates.push(getDateString(currentDate));
-        currentDate.setDate(currentDate.getDate() + 1);
-      }
-    } else {
-      // For specific day ranges, use the fixed range
-      const dayRange = outreachDayRange === 'all' ? 30 : outreachDayRange;
-      for (let i = dayRange - 1; i >= 0; i--) {
-        const date = new Date(today);
-        date.setDate(today.getDate() - i);
-        dates.push(getDateString(date));
-      }
-    }
-
-    const result = dates.map(date => ({
-      label: formatDateLabel(date),
-      linkedIn: dailyLinkedIn[date] || 0,
-      email: dailyEmail[date] || 0,
-      connection: dailyConnection[date] || 0,
-    }));
-    return result;
-  }, [leads, outreachDayRange]);
+    const periods = buildPeriods(chartGrain, { from: cutoff, dates: [...li, ...em, ...cr].map(x => x.date) });
+    if (!periods) return null;
+    return {
+      periods,
+      linkedIn: sumInto(periods, chartGrain, li),
+      email: sumInto(periods, chartGrain, em),
+      connection: sumInto(periods, chartGrain, cr),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leads, outreachDayRange, chartGrain]);
 
   return (
     <ThemeProvider theme={modernTheme}>
@@ -692,7 +615,6 @@ const LeadAnalytics: React.FC = () => {
                       },
                     ]}
                     margin={{ left: 80, right: 20, top: 20, bottom: 60 }}
-                    grid={{ vertical: true, horizontal: true }}
                     sx={{
                       '& .MuiChartsAxis-label': { fill: '#64748b' },
                       '& .MuiChartsAxis-tickLabel': { fill: '#64748b' },
@@ -740,8 +662,7 @@ const LeadAnalytics: React.FC = () => {
                         },
                       ]}
                       margin={{ left: 60, right: 20, top: 20, bottom: 60 }}
-                      grid={{ vertical: true, horizontal: true }}
-                    />
+                      />
                   </Box>
                 </CardContent>
               </Card>
@@ -768,6 +689,7 @@ const LeadAnalytics: React.FC = () => {
                   </Box>
                 </Box>
 
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                 {/* Day Range Selector */}
                 <ToggleButtonGroup
                   value={outreachDayRange}
@@ -809,6 +731,8 @@ const LeadAnalytics: React.FC = () => {
                   <ToggleButton value={365}>1 Year</ToggleButton>
                   <ToggleButton value="all">All Time</ToggleButton>
                 </ToggleButtonGroup>
+                <GrainToggle value={chartGrain} onChange={setChartGrain} />
+                </Box>
               </Box>
             </Box>
 
@@ -944,7 +868,7 @@ const LeadAnalytics: React.FC = () => {
             </Grid>
 
             {/* Outreach Activity Over Time Chart */}
-            {outreachActivityData.length > 0 && (
+            {outreachActivityData && (
               <Card sx={{
                 background: 'rgba(255, 255, 255, 0.9)',
                 borderRadius: 3,
@@ -962,47 +886,27 @@ const LeadAnalytics: React.FC = () => {
                     WebkitBackgroundClip: 'text',
                     color: 'transparent',
                   }}>
-                    Daily Outreach Activity
+                    Outreach Activity
                   </Typography>
-                  <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
-                    LinkedIn, email, and connection request trends{outreachDayRange === 'all' ? ' (all time)' : ` over the last ${outreachDayRange} days`}
+                  <Typography variant="body2" sx={{ color: '#64748b', mb: 2 }}>
+                    LinkedIn messages, emails and connection requests sent {chartGrain === 'week' ? 'per week' : 'per month'}{outreachDayRange === 'all' ? ' (all time)' : ` over the last ${outreachDayRange} days`}
                   </Typography>
 
-                  <Box sx={{ height: 400 }}>
-                    <LineChart
-                      dataset={outreachActivityData}
-                      xAxis={[{ dataKey: 'label', scaleType: 'point' }]}
-                      yAxis={[{ label: 'Outreach Count' }]}
-                      series={[
-                        {
-                          dataKey: 'linkedIn',
-                          label: 'LinkedIn Outreach',
-                          color: '#0077b5',
-                          curve: 'monotoneX',
-                        },
-                        {
-                          dataKey: 'email',
-                          label: 'Email',
-                          color: '#ea4335',
-                          curve: 'monotoneX',
-                        },
-                        {
-                          dataKey: 'connection',
-                          label: 'LinkedIn Connections',
-                          color: '#667eea',
-                          curve: 'monotoneX',
-                        },
-                      ]}
-                      margin={{ left: 60, right: 20, top: 20, bottom: 60 }}
-                      grid={{ vertical: true, horizontal: true }}
-                    />
-                  </Box>
+                  <PeriodBars
+                    periods={outreachActivityData.periods}
+                    grain={chartGrain}
+                    series={[
+                      { label: 'LinkedIn outreach', data: outreachActivityData.linkedIn, color: '#0077b5' },
+                      { label: 'Email', data: outreachActivityData.email, color: '#ea4335' },
+                      { label: 'LinkedIn connections', data: outreachActivityData.connection, color: '#667eea' },
+                    ]}
+                  />
                 </CardContent>
               </Card>
             )}
 
             {/* Response Trends (counts + response rate over time) */}
-            <ResponseTrendsSection leads={leads} dayRange={outreachDayRange} />
+            <ResponseTrendsSection leads={leads} dayRange={outreachDayRange} grain={chartGrain} />
 
             {/* Monthly Outreach Summary Table */}
             <OutreachActivityTable leads={leads} />

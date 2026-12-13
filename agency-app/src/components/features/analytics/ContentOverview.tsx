@@ -22,7 +22,8 @@ import {
 } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
 import { BarChart } from '@mui/x-charts/BarChart';
-import { LineChart } from '@mui/x-charts/LineChart';
+import { PeriodBars } from '../../charts/PeriodBars';
+import { buildPeriods, sumInto } from '../../../utils/periodBuckets';
 import {
   ContentAnalyticsSummary,
   PlatformPerformance,
@@ -226,6 +227,17 @@ const ContentOverview: React.FC<ContentOverviewProps> = ({ summary, linkedInPost
     }));
   }, [linkedInPosts, tdsArticles, mediumStories]);
 
+  // Same reach data on a gap-filled month axis for the period bar chart
+  const reachBars = useMemo(() => {
+    const parse = (v?: string) => { const d = v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d : null; };
+    const li = (Array.isArray(linkedInPosts) ? linkedInPosts : []).map(p => ({ date: parse(p.publishDate), value: p.impressions || 0 }));
+    const tds = (Array.isArray(tdsArticles) ? tdsArticles : []).map(a => ({ date: parse(a.publishedDate), value: a.pageviewsLifetime || 0 }));
+    const med = (Array.isArray(mediumStories) ? mediumStories : []).map(m => ({ date: parse(m.publishDate), value: m.views || 0 }));
+    const periods = buildPeriods('month', { dates: [...li, ...tds, ...med].map(x => x.date) });
+    if (!periods) return null;
+    return { periods, linkedIn: sumInto(periods, 'month', li), tds: sumInto(periods, 'month', tds), medium: sumInto(periods, 'month', med) };
+  }, [linkedInPosts, tdsArticles, mediumStories]);
+
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px' }}>
@@ -326,14 +338,13 @@ const ContentOverview: React.FC<ContentOverviewProps> = ({ summary, linkedInPost
                   },
                 ]}
                 margin={{ left: 70, right: 20, top: 20, bottom: 40 }}
-                grid={{ horizontal: true }}
               />
             </Box>
           </CardContent>
         </Card>
       )}
 
-      {/* Section 2b: Monthly Reach Trends Line Chart */}
+      {/* Section 2b: Monthly Reach Trends (period bars) */}
       {monthlyReachData.length > 0 && (
         <Card sx={{ ...cardStyle, mb: 4 }}>
           <CardContent sx={{ p: 4 }}>
@@ -341,36 +352,17 @@ const ContentOverview: React.FC<ContentOverviewProps> = ({ summary, linkedInPost
               Monthly Reach Trends
             </Typography>
             <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
-              Content reach by platform over time
+              Content reach by platform per month, by publish month
             </Typography>
-            <Box sx={{ height: 350 }}>
-              <LineChart
-                dataset={monthlyReachData}
-                xAxis={[{ dataKey: 'month', scaleType: 'point' }]}
-                series={[
-                  {
-                    dataKey: 'linkedIn',
-                    label: 'LinkedIn Impressions',
-                    color: '#0077b5',
-                    curve: 'monotoneX',
-                  },
-                  {
-                    dataKey: 'tds',
-                    label: 'TDS Pageviews',
-                    color: '#FF6D00',
-                    curve: 'monotoneX',
-                  },
-                  {
-                    dataKey: 'medium',
-                    label: 'Medium Views',
-                    color: '#00ab6c',
-                    curve: 'monotoneX',
-                  },
-                ]}
-                margin={{ left: 70, right: 20, top: 20, bottom: 40 }}
-                grid={{ horizontal: true }}
-              />
-            </Box>
+            <PeriodBars
+              periods={reachBars?.periods ?? null}
+              grain="month"
+              series={reachBars ? [
+                { label: 'LinkedIn impressions', data: reachBars.linkedIn, color: '#0077b5' },
+                { label: 'TDS pageviews', data: reachBars.tds, color: '#FF6D00' },
+                { label: 'Medium views', data: reachBars.medium, color: '#00ab6c' },
+              ] : []}
+            />
           </CardContent>
         </Card>
       )}

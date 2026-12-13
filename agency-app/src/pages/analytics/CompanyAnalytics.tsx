@@ -618,7 +618,6 @@ const CompanyAnalytics: React.FC = () => {
                           },
                         ]}
                         margin={{ left: 80, right: 20, top: 20, bottom: 60 }}
-                        grid={{ vertical: true, horizontal: true }}
                         onItemClick={handleRatingClick}
                         sx={{
                           '& .MuiChartsAxis-label': {
@@ -807,7 +806,6 @@ const CompanyAnalytics: React.FC = () => {
                           },
                         ]}
                         margin={{ left: 80, right: 20, top: 20, bottom: 60 }}
-                        grid={{ vertical: true, horizontal: true }}
                         onItemClick={handleStatusClick}
                         sx={{
                           '& .MuiChartsAxis-label': {
@@ -882,7 +880,6 @@ const CompanyAnalytics: React.FC = () => {
                           },
                         ]}
                         margin={{ left: 60, right: 20, top: 20, bottom: 60 }}
-                        grid={{ vertical: true, horizontal: true }}
                         onItemClick={handleAiTypeClick}
                         sx={{
                           '& .MuiChartsAxis-label': { fill: '#64748b', fontWeight: 600 },
@@ -943,7 +940,6 @@ const CompanyAnalytics: React.FC = () => {
                           },
                         ]}
                         margin={{ left: 60, right: 20, top: 20, bottom: 100 }}
-                        grid={{ vertical: true, horizontal: true }}
                         onItemClick={handleAiSubtypeClick}
                         sx={{
                           '& .MuiChartsAxis-label': { fill: '#64748b', fontWeight: 600 },
@@ -1005,7 +1001,6 @@ const CompanyAnalytics: React.FC = () => {
                           valueFormatter: (value: number | null) => (value === 0 ? null : value?.toString() || '0'),
                         }))}
                         margin={{ left: 80, right: 20, top: 20, bottom: 60 }}
-                        grid={{ vertical: true, horizontal: true }}
                         sx={{
                           '& .MuiChartsAxis-label': { fill: '#64748b', fontWeight: 600 },
                           '& .MuiChartsAxis-tickLabel': { fill: '#475569', fontWeight: 500 },
@@ -1080,7 +1075,6 @@ const CompanyAnalytics: React.FC = () => {
                           valueFormatter: (value: number | null) => (value === 0 ? null : value?.toString() || '0'),
                         }))}
                         margin={{ left: 80, right: 20, top: 20, bottom: 60 }}
-                        grid={{ vertical: true, horizontal: true }}
                         sx={{
                           '& .MuiChartsAxis-label': { fill: '#64748b', fontWeight: 600 },
                           '& .MuiChartsAxis-tickLabel': { fill: '#475569', fontWeight: 500 },
@@ -1162,7 +1156,6 @@ const CompanyAnalytics: React.FC = () => {
                           },
                         ]}
                         margin={{ left: 80, right: 20, top: 20, bottom: 100 }}
-                        grid={{ vertical: true, horizontal: true }}
                         onItemClick={handleCompanyTypeClick}
                         sx={{
                           '& .MuiChartsAxis-label': {

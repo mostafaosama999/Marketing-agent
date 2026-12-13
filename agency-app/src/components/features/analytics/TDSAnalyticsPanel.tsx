@@ -370,7 +370,6 @@ const TDSAnalyticsPanel: React.FC<TDSAnalyticsPanelProps> = ({ summary, articles
                 },
               ]}
               margin={{ left: 70, right: 20, top: 20, bottom: 80 }}
-              grid={{ vertical: true, horizontal: true }}
             />
           </CardContent>
         </Card>

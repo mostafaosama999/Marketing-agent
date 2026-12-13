@@ -31,7 +31,8 @@ import {
   PersonAdd as PersonAddIcon,
   Search as SearchIcon,
 } from '@mui/icons-material';
-import { LineChart } from '@mui/x-charts/LineChart';
+import { PeriodSplit, GrainToggle } from '../../charts/PeriodBars';
+import { Grain, buildPeriods, sumInto } from '../../../utils/periodBuckets';
 import { BarChart } from '@mui/x-charts/BarChart';
 import {
   LinkedInDiscovery,
@@ -166,31 +167,21 @@ const LinkedInAnalyticsPanel: React.FC<LinkedInAnalyticsPanelProps> = ({
     return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   }, [timeRange]);
 
-  // Filter out zero-impression days and prepare chart data (with time range filter)
-  const chartData = useMemo(() => {
-    const activeDays = engagement.filter((d) => {
-      if (d.impressions <= 0) return false;
-      if (cutoffDate) {
-        const date = parsePublishDate(d.date);
-        if (date < cutoffDate) return false;
-      }
-      return true;
-    });
-    return activeDays.map((d, idx) => ({
-      label: idx % 30 === 0 ? d.date : '',
-      date: d.date,
-      impressions: d.impressions,
-      engagements: d.engagements,
-    }));
-  }, [engagement, cutoffDate]);
-
-  // X-axis labels: show every ~30th to avoid crowding
-  const xLabels = useMemo(() => chartData.map((d) => d.date), [chartData]);
-  const xTickInterval = useMemo(() => {
-    if (xLabels.length <= 12) return undefined; // show all if few
-    const step = Math.max(1, Math.floor(xLabels.length / 12));
-    return (_value: string, index: number) => index % step === 0;
-  }, [xLabels]);
+  // Daily engagement bucketed into the selected Week/Month grain
+  const [grain, setGrain] = useState<Grain>('week');
+  const engagementBars = useMemo(() => {
+    const days = engagement
+      .map((d) => ({ date: parsePublishDate(d.date), impressions: d.impressions, engagements: d.engagements }))
+      .filter((d) => !isNaN(d.date.getTime()) && (!cutoffDate || d.date >= cutoffDate));
+    if (!days.some((d) => d.impressions > 0)) return null;
+    const periods = buildPeriods(grain, { from: cutoffDate, dates: days.filter((d) => d.impressions > 0).map((d) => d.date) });
+    if (!periods) return null;
+    return {
+      periods,
+      impressions: sumInto(periods, grain, days.map((d) => ({ date: d.date, value: d.impressions }))),
+      engagements: sumInto(periods, grain, days.map((d) => ({ date: d.date, value: d.engagements }))),
+    };
+  }, [engagement, cutoffDate, grain]);
 
   // Aggregate posts by month for the bar chart
   const monthlyPostData = useMemo(() => {
@@ -316,9 +307,11 @@ const LinkedInAnalyticsPanel: React.FC<LinkedInAnalyticsPanelProps> = ({
       </Box>
 
       {/* Daily Engagement Chart */}
-      {chartData.length > 0 && (
+      {engagementBars && (
         <Card sx={{ ...glassCardSx, mb: 4 }}>
           <CardContent sx={{ p: 4 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+            <Box>
             <Typography
               variant="h5"
               sx={{
@@ -330,41 +323,21 @@ const LinkedInAnalyticsPanel: React.FC<LinkedInAnalyticsPanelProps> = ({
                 color: 'transparent',
               }}
             >
-              Daily Engagement
+              Engagement
             </Typography>
             <Typography variant="body2" sx={{ color: '#64748b', mb: 4 }}>
-              Impressions and engagements over time (days with activity)
+              Impressions and engagements {grain === 'week' ? 'per week' : 'per month'}
             </Typography>
-
-            <Box sx={{ height: 400 }}>
-              <LineChart
-                dataset={chartData}
-                xAxis={[
-                  {
-                    dataKey: 'date',
-                    scaleType: 'point',
-                    tickLabelInterval: xTickInterval,
-                  },
-                ]}
-                yAxis={[{ label: 'Count' }]}
-                series={[
-                  {
-                    dataKey: 'impressions',
-                    label: 'Impressions',
-                    color: '#0077b5',
-                    curve: 'monotoneX',
-                  },
-                  {
-                    dataKey: 'engagements',
-                    label: 'Engagements',
-                    color: '#4caf50',
-                    curve: 'monotoneX',
-                  },
-                ]}
-                margin={{ left: 70, right: 20, top: 20, bottom: 60 }}
-                grid={{ vertical: true, horizontal: true }}
-              />
             </Box>
+            <GrainToggle value={grain} onChange={setGrain} />
+            </Box>
+
+            <PeriodSplit
+              periods={engagementBars.periods}
+              grain={grain}
+              primary={{ label: 'Impressions', data: engagementBars.impressions, color: '#0077b5' }}
+              secondary={{ label: 'Engagements', data: engagementBars.engagements, color: '#4caf50' }}
+            />
           </CardContent>
         </Card>
       )}
@@ -413,7 +386,6 @@ const LinkedInAnalyticsPanel: React.FC<LinkedInAnalyticsPanelProps> = ({
                   },
                 ]}
                 margin={{ left: 70, right: 20, top: 20, bottom: 60 }}
-                grid={{ vertical: true, horizontal: true }}
               />
             </Box>
           </CardContent>
